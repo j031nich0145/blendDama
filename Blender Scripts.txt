@@ -1,0 +1,325 @@
+Blender Scripts
+----------------------------------
+Extract data from xy plane
+----------------------------------
+
+import bpy
+
+obj = bpy.data.objects['BezierCircle']
+
+for sp in obj.data.splines:
+    for i, p in enumerate(sp.bezier_points):
+        print(f"    # point {i}")
+        print(f"    bp.co             = ({p.co.x:.4f}, 0, {p.co.y:.4f})")
+        print(f"    bp.handle_left    = ({p.handle_left.x:.4f}, 0, {p.handle_left.y:.4f})")
+        print(f"    bp.handle_right   = ({p.handle_right.x:.4f}, 0, {p.handle_right.y:.4f})")
+        print(f"    bp.handle_left_type  = '{p.handle_left_type}'")
+        print(f"    bp.handle_right_type = '{p.handle_right_type}'")
+        print()
+        
+-------------------------------------------------
+Handle hole geometry
+--------------------------------------------
+    # point 0
+    bp.co             = (0.0000, 0, 8.0000)
+    bp.handle_left    = (0.0000, 0, 6.3333)
+    bp.handle_right   = (1.3803, 0, 8.0000)
+    bp.handle_left_type  = 'VECTOR'
+    bp.handle_right_type = 'FREE'
+
+    # point 1
+    bp.co             = (2.4823, 0, 5.5746)
+    bp.handle_left    = (2.4621, 0, 6.9294)
+    bp.handle_right   = (2.5031, 0, 4.1785)
+    bp.handle_left_type  = 'AUTO'
+    bp.handle_right_type = 'AUTO'
+
+    # point 2
+    bp.co             = (0.0000, 0, 3.0000)
+    bp.handle_left    = (1.3803, 0, 3.0000)
+    bp.handle_right   = (0.0000, 0, 4.6667)
+    bp.handle_left_type  = 'FREE'
+    bp.handle_right_type = 'VECTOR'
+
+    # point 0
+    bp.co             = (1.0000, 0, 0.0000)
+    bp.handle_left    = (1.0000, 0, -1.3333)
+    bp.handle_right   = (1.0000, 0, 1.3333)
+    bp.handle_left_type  = 'VECTOR'
+    bp.handle_right_type = 'VECTOR'
+
+    # point 1
+    bp.co             = (1.0000, 0, 4.0000)
+    bp.handle_left    = (1.0000, 0, 2.6667)
+    bp.handle_right   = (0.6667, 0, 4.0000)
+    bp.handle_left_type  = 'VECTOR'
+    bp.handle_right_type = 'VECTOR'
+    
+    # point 2
+    bp.co             = (0.0000, 0, 4.0000)
+    bp.handle_left    = (0.3333, 0, 4.0000)
+    bp.handle_right   = (0.0000, 0, 2.6667)
+    bp.handle_left_type  = 'VECTOR'
+    bp.handle_right_type = 'VECTOR'
+
+    # point 3
+    bp.co             = (0.0000, 0, 0.0000)
+    bp.handle_left    = (0.0000, 0, 1.3333)
+    bp.handle_right   = (0.3333, 0, 0.0000)
+    bp.handle_left_type  = 'VECTOR'
+    bp.handle_right_type = 'VECTOR'
+
+    # point 4
+    bp.co             = (1.0000, 0, 0.0000)
+    bp.handle_left    = (0.6667, 0, 0.0000)
+    bp.handle_right   = (1.3333, 0, 0.0000)
+    bp.handle_left_type  = 'VECTOR'
+    bp.handle_right_type = 'VECTOR'
+
+-----------------------------------------
+countersink + hole script
+------------------------------------------
+import bpy
+import bmesh
+import math
+
+def bezier_point(p0, h0r, h1l, p1, t):
+    x = (1-t)**3*p0[0] + 3*(1-t)**2*t*h0r[0] + 3*(1-t)*t**2*h1l[0] + t**3*p1[0]
+    z = (1-t)**3*p0[1] + 3*(1-t)**2*t*h0r[1] + 3*(1-t)*t**2*h1l[1] + t**3*p1[1]
+    return (x, z)
+
+def sample_spline(pts, samples=16):
+    profile = []
+    for i in range(len(pts) - 1):
+        p0  = (pts[i][0],   pts[i][1])
+        h0r = (pts[i][2],   pts[i][3])
+        h1l = (pts[i+1][4], pts[i+1][5])
+        p1  = (pts[i+1][0], pts[i+1][1])
+        for s in range(samples):
+            profile.append(bezier_point(p0, h0r, h1l, p1, s/samples))
+    profile.append((pts[-1][0], pts[-1][1]))
+    return profile
+
+def spin_profile(profile, name, steps=64):
+    bm = bmesh.new()
+    verts = [bm.verts.new((x, 0, z)) for x, z in profile]
+    bm.verts.ensure_lookup_table()
+    for i in range(len(verts) - 1):
+        bm.edges.new((verts[i], verts[i+1]))
+    bmesh.ops.spin(
+        bm,
+        geom=bm.verts[:] + bm.edges[:],
+        axis=(0, 0, 1),
+        cent=(0, 0, 0),
+        angle=math.tau,
+        steps=steps,
+        use_duplicate=False
+    )
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.001)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+# ── SPLINE 1: Countersink funnel ──────────────────────────────
+# format: (co.x, co.z, handle_right.x, handle_right.z, handle_left.x, handle_left.z)
+spline1 = [
+    (0.0000, 8.0000,  1.3803, 8.0000,   0.0000, 6.3333),
+    (2.4823, 5.5746,  2.5031, 4.1785,   2.4621, 6.9294),
+    (0.0000, 3.0000,  0.0000, 4.6667,   1.3803, 3.0000),
+]
+
+# ── SPLINE 2: Straight cylinder hole ─────────────────────────
+spline2 = [
+    (1.0000, 0.0000,  1.0000, 1.3333,   1.0000, -1.3333),
+    (1.0000, 4.0000,  0.6667, 4.0000,   1.0000,  2.6667),
+    (0.0000, 4.0000,  0.0000, 2.6667,   0.3333,  4.0000),
+    (0.0000, 0.0000,  0.3333, 0.0000,   0.0000,  1.3333),
+    (1.0000, 0.0000,  1.3333, 0.0000,   0.6667,  0.0000),
+]
+
+profile1 = sample_spline(spline1)
+profile2 = sample_spline(spline2)
+
+obj1 = spin_profile(profile1, 'CountersinkFunnel')
+obj2 = spin_profile(profile2, 'CylinderHole')
+
+print(f"Created: {obj1.name} ({len(profile1)} profile pts)")
+print(f"Created: {obj2.name} ({len(profile2)} profile pts)")
+print("Done!")
+-------------------------------------------------------------------
+# FULL KEN PROFILE AND ROTATE SCRIPT!
+
+import bpy
+import bmesh
+import math
+
+# ── 1. CREATE CURVE ──────────────────────────────────────────
+curve_data = bpy.data.curves.new('KendamaProfile', type='CURVE')
+curve_data.dimensions = '3D'
+spline = curve_data.splines.new('BEZIER')
+spline.bezier_points.add(15)  # 16 points total
+pts = spline.bezier_points
+
+pts[0].co = (0.0000, 0, 40.0000)
+pts[0].handle_left = (-2.2500, 0, 51.8333)
+pts[0].handle_right = (6.2500, 0, 39.5000)
+pts[0].handle_left_type = 'VECTOR'
+pts[0].handle_right_type = 'FREE'
+
+pts[1].co = (6.7500, 0, 4.5000)
+pts[1].handle_left = (4.5000, 0, 16.3333)
+pts[1].handle_right = (13.0000, 0, 4.0000)
+pts[1].handle_left_type = 'VECTOR'
+pts[1].handle_right_type = 'FREE'
+
+pts[2].co = (16.7500, 0, 0.0000)
+pts[2].handle_left = (13.4167, 0, 1.5000)
+pts[2].handle_right = (17.5833, 0, 0.0000)
+pts[2].handle_left_type = 'VECTOR'
+pts[2].handle_right_type = 'VECTOR'
+
+pts[3].co = (19.2500, 0, 0.0000)
+pts[3].handle_left = (18.4167, 0, 0.0000)
+pts[3].handle_right = (19.5833, 0, 3.6667)
+pts[3].handle_left_type = 'VECTOR'
+pts[3].handle_right_type = 'VECTOR'
+
+pts[4].co = (20.2500, 0, 11.0000)
+pts[4].handle_left = (19.9167, 0, 7.3333)
+pts[4].handle_right = (19.4167, 0, 11.7500)
+pts[4].handle_left_type = 'VECTOR'
+pts[4].handle_right_type = 'VECTOR'
+
+pts[5].co = (17.7500, 0, 13.2500)
+pts[5].handle_left = (18.0000, 0, 11.0000)
+pts[5].handle_right = (17.6329, 0, 14.3042)
+pts[5].handle_left_type = 'ALIGNED'
+pts[5].handle_right_type = 'ALIGNED'
+
+pts[6].co = (13.7500, 0, 33.5000)
+pts[6].handle_left = (14.0000, 0, 32.0000)
+pts[6].handle_right = (13.3400, 0, 35.9602)
+pts[6].handle_left_type = 'ALIGNED'
+pts[6].handle_right_type = 'ALIGNED'
+
+pts[7].co = (17.0000, 0, 39.0000)
+pts[7].handle_left = (17.0000, 0, 38.0000)
+pts[7].handle_right = (17.0000, 0, 40.0000)
+pts[7].handle_left_type = 'ALIGNED'
+pts[7].handle_right_type = 'ALIGNED'
+
+pts[8].co = (11.2500, 0, 46.5000)
+pts[8].handle_left = (12.0000, 0, 43.0000)
+pts[8].handle_right = (11.1914, 0, 46.7733)
+pts[8].handle_left_type = 'ALIGNED'
+pts[8].handle_right_type = 'ALIGNED'
+
+pts[9].co = (7.0000, 0, 80.0000)
+pts[9].handle_left = (8.2029, 0, 66.8714)
+pts[9].handle_right = (6.0545, 0, 90.3192)
+pts[9].handle_left_type = 'AUTO'
+pts[9].handle_right_type = 'AUTO'
+
+pts[10].co = (5.5000, 0, 106.5000)
+pts[10].handle_left = (5.8480, 0, 96.1434)
+pts[10].handle_right = (5.1919, 0, 115.6700)
+pts[10].handle_left_type = 'AUTO'
+pts[10].handle_right_type = 'AUTO'
+
+pts[11].co = (5.2500, 0, 130.0000)
+pts[11].handle_left = (5.2945, 0, 120.4145)
+pts[11].handle_right = (5.2055, 0, 139.5856)
+pts[11].handle_left_type = 'FREE'
+pts[11].handle_right_type = 'FREE'
+
+pts[12].co = (5.0000, 0, 156.0000)
+pts[12].handle_left = (5.0000, 0, 154.5000)
+pts[12].handle_right = (4.0000, 0, 161.0000)
+pts[12].handle_left_type = 'FREE'
+pts[12].handle_right_type = 'FREE'
+
+pts[13].co = (1.7500, 0, 164.0000)
+pts[13].handle_left = (3.0000, 0, 164.0000)
+pts[13].handle_right = (1.0000, 0, 164.0000)
+pts[13].handle_left_type = 'ALIGNED'
+pts[13].handle_right_type = 'ALIGNED'
+
+pts[14].co = (0.0000, 0, 164.0000)
+pts[14].handle_left = (0.5833, 0, 164.0000)
+pts[14].handle_right = (0.0000, 0, 122.6667)
+pts[14].handle_left_type = 'VECTOR'
+pts[14].handle_right_type = 'VECTOR'
+
+pts[15].co = (0.0000, 0, 40.0000)
+pts[15].handle_left = (0.0000, 0, 81.3333)
+pts[15].handle_right = (0.0000, 0, -1.3333)
+pts[15].handle_left_type = 'VECTOR'
+pts[15].handle_right_type = 'VECTOR'
+
+# Link curve to scene
+curve_obj = bpy.data.objects.new('KendamaProfile', curve_data)
+bpy.context.collection.objects.link(curve_obj)
+
+# ── 2. SAMPLE BEZIER SEGMENTS MANUALLY ───────────────────────
+def bezier_point(p0, h0r, h1l, p1, t):
+    """Cubic bezier formula: returns (x, z) at parameter t"""
+    x = (1-t)**3 * p0[0] + 3*(1-t)**2*t * h0r[0] + 3*(1-t)*t**2 * h1l[0] + t**3 * p1[0]
+    z = (1-t)**3 * p0[1] + 3*(1-t)**2*t * h0r[1] + 3*(1-t)*t**2 * h1l[1] + t**3 * p1[1]
+    return (x, z)
+
+samples_per_segment = 12
+profile = []
+
+for i in range(len(pts) - 1):
+    p0  = (pts[i].co.x,           pts[i].co.z)
+    h0r = (pts[i].handle_right.x, pts[i].handle_right.z)
+    h1l = (pts[i+1].handle_left.x, pts[i+1].handle_left.z)
+    p1  = (pts[i+1].co.x,          pts[i+1].co.z)
+
+    for s in range(samples_per_segment):
+        t = s / samples_per_segment
+        profile.append(bezier_point(p0, h0r, h1l, p1, t))
+
+# Add final point
+last = pts[-1]
+profile.append((last.co.x, last.co.z))
+
+print(f"Profile points sampled: {len(profile)}")
+
+# ── 3. SPIN INTO MESH ─────────────────────────────────────────
+bm = bmesh.new()
+verts = [bm.verts.new((x, 0, z)) for x, z in profile]
+
+bm.verts.ensure_lookup_table()
+for i in range(len(verts) - 1):
+    bm.edges.new((verts[i], verts[i+1]))
+
+bmesh.ops.spin(
+    bm,
+    geom=bm.verts[:] + bm.edges[:],
+    axis=(0, 0, 1),
+    cent=(0, 0, 0),
+    angle=math.tau,
+    steps=64,
+    use_duplicate=False
+)
+
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.001)
+
+mesh = bpy.data.meshes.new('KendamaMesh')
+bm.to_mesh(mesh)
+bm.free()
+mesh.update()
+
+mesh_obj = bpy.data.objects.new('KendamaMesh', mesh)
+bpy.context.collection.objects.link(mesh_obj)
+bpy.context.view_layer.objects.active = mesh_obj
+mesh_obj.select_set(True)
+
+print("Done! Hit Numpad 5 to view in perspective")
+
+=========================================================================
